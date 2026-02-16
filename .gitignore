@@ -1,0 +1,18 @@
+# Python Caches
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment & Config
+.env
+.idea/
+.vscode/
+
+# Local Transcripts (Do not upload!)
+*.txt
+*.md
+workspace/out/
+
+# System
+Thumbs.db
+.DS_Store
