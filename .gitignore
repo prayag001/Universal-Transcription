@@ -10,7 +10,6 @@ __pycache__/
 
 # Local Transcripts (Do not upload!)
 *.txt
-*.md
 workspace/out/
 
 # System
