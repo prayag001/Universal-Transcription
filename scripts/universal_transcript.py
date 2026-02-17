@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 
 # --- Configuration ---
-DEFAULT_MODEL = "gemini-flash-latest"
+DEFAULT_MODEL = "gemini-flash-lite-latest"  # Lighter model for better free tier availability
 API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 # --- Prompts ---
@@ -79,12 +79,32 @@ def get_youtube_title(url: str) -> str:
     """Fetch video title via oEmbed to avoid downloading just for the name."""
     try:
         oembed_url = f"https://www.youtube.com/oembed?url={urllib.parse.quote(url)}&format=json"
-        with urllib.request.urlopen(oembed_url, timeout=10) as response:
+        with urllib.request.urlopen(oembed_url, timeout=5) as response:  # Shorter timeout
             data = json.loads(response.read().decode())
             return data.get("title", "Unknown Video")
     except Exception as e:
         log_error(f"Warning: Could not fetch title: {e}")
         return "Video Transcript"
+
+def check_model_availability(api_key: str, model: str) -> bool:
+    """Check if the specified model is available."""
+    try:
+        list_url = f"{API_BASE}/models?key={api_key}"
+        with urllib.request.urlopen(list_url, timeout=10) as resp:
+            data = json.loads(resp.read().decode())
+            for m in data.get("models", []):
+                if model in m.get("name", ""):
+                    if "generateContent" in m.get("supportedGenerationMethods", []):
+                        log_error(f"✅ Model {model} is available")
+                        return True
+            log_error(f"❌ Model {model} not found. Available models:")
+            for m in data.get("models", []):
+                if "generateContent" in m.get("supportedGenerationMethods", []):
+                    print(f"  - {m['name']}", file=sys.stderr)
+            return False
+    except Exception as e:
+        log_error(f"⚠️  Could not verify model availability: {e}")
+        return True  # Assume it exists, proceed anyway
 
 def upload_file(api_key: str, file_path: str, mime_type: str = None) -> str:
     """Uploads a local file to Gemini File API (for non-YouTube videos)."""
@@ -123,8 +143,12 @@ def generate_content(api_key: str, model: str, prompt: str, file_uri: str, mime_
     
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
     
+    log_error(f"📝 Processing with model: {model}")
+    log_error("⏳ Please wait (this may take 30-120 seconds for video analysis)...")
+    
     try:
-        with urllib.request.urlopen(req, timeout=300) as response:
+        # Longer timeout for video processing (120 seconds)
+        with urllib.request.urlopen(req, timeout=120) as response:
             result = json.loads(response.read().decode())
             
             # Extract text
@@ -137,24 +161,47 @@ def generate_content(api_key: str, model: str, prompt: str, file_uri: str, mime_
                 
     except urllib.error.HTTPError as e:
         error_body = e.read().decode()
-        log_error(f"API Error {e.code}: {error_body}")
+        
+        # Handle quota errors specifically
+        if e.code == 429:
+            log_error("\n❌ API QUOTA EXCEEDED")
+            log_error("   You've hit the free tier rate limit on the Gemini API.")
+            log_error("   Solutions:")
+            log_error("   1. Wait a moment (~30 seconds) and try again")
+            log_error("   2. Upgrade to a paid Google Cloud plan for higher limits")
+            log_error("   3. Check: https://ai.google.dev/gemini-api/docs/rate-limits")
+            try:
+                error_json = json.loads(error_body)
+                retry_info = error_json.get("error", {}).get("details", [])
+                for detail in retry_info:
+                    if detail.get("@type") == "type.googleapis.com/google.rpc.RetryInfo":
+                        retry_delay = detail.get("retryDelay", "unknown")
+                        log_error(f"   Retry after: {retry_delay}")
+            except:
+                pass
+            sys.exit(1)
         
         # If model not found, list available models to help debug
         if e.code == 404:
-            log_error("\nBy the way, here are the models available to your key:")
+            log_error("\n❌ Model not found. Available models:")
             try:
                 list_url = f"{API_BASE}/models?key={api_key}"
-                with urllib.request.urlopen(list_url) as resp:
+                with urllib.request.urlopen(list_url, timeout=10) as resp:
                     data = json.loads(resp.read().decode())
                     for m in data.get("models", []):
                         if "generateContent" in m.get("supportedGenerationMethods", []):
-                            print(f"- {m['name']}", file=sys.stderr)
+                            print(f"  - {m['name']}", file=sys.stderr)
             except Exception as list_ex:
                 log_error(f"Could not list models: {list_ex}")
                 
+        log_error(f"API Error {e.code}: {error_body}")
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        log_error(f"❌ Network Error (timeout or connection failed): {e}")
+        log_error("   Check your internet connection or try again in a moment.")
         sys.exit(1)
     except Exception as e:
-        log_error(f"Network Error: {e}")
+        log_error(f"❌ Error: {e}")
         sys.exit(1)
 
 def is_youtube_url(url: str) -> bool:
@@ -242,19 +289,25 @@ def main():
     args = parser.parse_args()
     api_key = get_api_key()
     
+    # Check model availability first
+    if not check_model_availability(api_key, args.model):
+        log_error(f"⚠️  Falling back to alternative model...")
+        args.model = "gemini-1.5-flash"
+    
     target_input = args.input.strip()
     title = "Transcript"
 
     if is_youtube_url(target_input):
-        print(f"Processing YouTube URL: {target_input}...", file=sys.stderr)
+        print(f"🎥 Processing YouTube URL: {target_input}...", file=sys.stderr)
         title = get_youtube_title(target_input)
+        print(f"📌 Video: {title}", file=sys.stderr)
         try:
             transcript_text = generate_content(api_key, args.model, TRANSCRIPT_PROMPT, target_input)
         except Exception as e:
             log_error(f"Error generating content: {e}")
             sys.exit(1)
     elif os.path.exists(target_input):
-        print(f"Uploading local file: {target_input}...", file=sys.stderr)
+        print(f"📁 Uploading local file: {target_input}...", file=sys.stderr)
         title = os.path.basename(target_input)
         file_info = upload_file(api_key, target_input)
         file_uri = file_info["uri"]
@@ -296,12 +349,12 @@ def main():
     out_path.write_text(output_content, encoding="utf-8")
     
     # Print a clear message for the UI/LLM to see
-    print(f"Transcript saved to: {out_path}")
-    print(f"Preview (first 10 lines):")
-    print("-" * 40)
+    print(f"✅ Transcript saved to: {out_path}")
+    print(f"📄 Preview (first 15 lines):")
+    print("-" * 60)
     print("\n".join(output_content.splitlines()[:15]))  # Show header + some content
-    print("-" * 40)
-    print(f"... Full content saved in: {out_path}")
+    print("-" * 60)
+    print(f"📁 Full content saved: {out_path}")
 
 
 if __name__ == "__main__":

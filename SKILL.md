@@ -1,34 +1,62 @@
 ---
 name: universal-transcriptor
-description: "Generate a verbatim transcript for YouTube videos using Google Gemini 1.5 Flash."
+description: >
+  Generate verbatim transcripts for YouTube videos using Google Gemini 1.5 Flash.
+  Use this when the user asks to transcribe, get transcript, or extract text from YouTube videos.
+  Works directly with YouTube URLs - no downloading required. Outputs formatted transcripts with topic segmentation.
+  Triggers: transcript, transcribe, get transcript, youtube transcript, video to text
 version: 1.0.0
 homepage: https://github.com/prayag001/Universal-Transcription
-tools:
-  universal_transcribe:
-    description: "Generate a full verbatim transcript for a YouTube video URL. Returns the text content path."
-    command: python
-    args:
-      - "scripts/universal_transcript.py"
-      - "{{url}}"
-    env:
-      GEMINI_API_KEY: "${GEMINI_API_KEY}"
-    input:
-      url:
-        type: string
-        description: "The full YouTube video URL (e.g., https://youtu.be/...)."
+metadata:
+  openclaw:
+    emoji: "📝"
+    requires:
+      env: ["GEMINI_API_KEY"]
+      bins: ["python"]
 ---
 
 # Universal Transcriptor
 
-Generate accurate, verbatim transcripts for YouTube videos using Google Gemini 1.5 Flash.
+Generate complete, verbatim transcripts for YouTube videos using Google Gemini 1.5 Flash.
 
-## Usage
+## ⚠️ WHEN TO USE
+- When the user asks to transcribe a YouTube video
+- When the user wants the full text content from a video
+- When the user provides a YouTube URL and asks for a transcript
 
-This skill provides the tool `universal_transcribe(url)`.
+## How to Use
+
+### Step 1: Get the YouTube URL
+Identify the YouTube URL from the user's request (e.g., `https://youtu.be/...` or `https://www.youtube.com/watch?v=...`)
+
+### Step 2: Run the script
+```bash
+python "{baseDir}/scripts/universal_transcript.py" "<YOUTUBE_URL>"
+```
+
 Example:
-> "Transcribe https://youtu.be/..."
+```bash
+python "{baseDir}/scripts/universal_transcript.py" "https://youtu.be/dQw4w9WgXcQ"
+```
+
+### Step 3: Present the results
+The script will:
+1. Generate a complete verbatim transcript
+2. Save it to `~/.openclaw/workspace/out/<video-title>.txt`
+3. Print the file path and a preview
+4. Show the first 15 lines as a preview
+
+Present the saved file path and key content to the user.
+
+## Output Format
+- Verbatim transcript with topic segmentation
+- Timestamps at topic changes (format: `### [MM:SS] Topic: <description>`)
+- Vertical formatting (short lines for readability)
+- Includes metadata header (title, URL, date)
+- Saved to `workspace/out/` directory
 
 ## Requirements
-- `GEMINI_API_KEY` in environment.
+- `GEMINI_API_KEY` must be set in environment or in `~/.openclaw/.env`
+- Python 3 installed and accessible
 
 

@@ -35,7 +35,7 @@ Just ask your OpenClaw agent:
 
 Or run manually:
 ```bash
-python scripts/universal_transcript.py "https://youtu.be/..."
+python skills/universal-transcriptor/scripts/universal_transcript.py "https://youtu.be/..."
 ```
 
 ### 2. Transcribe a Local File
